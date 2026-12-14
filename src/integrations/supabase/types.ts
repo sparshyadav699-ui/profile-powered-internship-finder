@@ -14,7 +14,145 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      internships: {
+        Row: {
+          application_status: string
+          apply_url: string
+          company: string
+          confidence: number
+          deadline: string
+          degree_requirement: string
+          description: string
+          duration: string
+          eligibility: string
+          graduation_requirement: string
+          id: string
+          is_target: boolean
+          location: string
+          match_explanation: string
+          match_score: number
+          matched_skills: string[]
+          missing_skills: string[]
+          required_skills: string[]
+          retrieved_at: string
+          search_id: string
+          source_domain: string
+          source_type: string
+          source_urls: string[]
+          stipend: string
+          title: string
+          work_mode: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_status?: string
+          apply_url: string
+          company: string
+          confidence?: number
+          deadline?: string
+          degree_requirement?: string
+          description?: string
+          duration?: string
+          eligibility?: string
+          graduation_requirement?: string
+          id?: string
+          is_target?: boolean
+          location?: string
+          match_explanation?: string
+          match_score: number
+          matched_skills?: string[]
+          missing_skills?: string[]
+          required_skills?: string[]
+          retrieved_at?: string
+          search_id: string
+          source_domain: string
+          source_type: string
+          source_urls?: string[]
+          stipend?: string
+          title: string
+          work_mode?: string
+        }
+        Update: {
+          application_status?: string
+          apply_url?: string
+          company?: string
+          confidence?: number
+          deadline?: string
+          degree_requirement?: string
+          description?: string
+          duration?: string
+          eligibility?: string
+          graduation_requirement?: string
+          id?: string
+          is_target?: boolean
+          location?: string
+          match_explanation?: string
+          match_score?: number
+          matched_skills?: string[]
+          missing_skills?: string[]
+          required_skills?: string[]
+          retrieved_at?: string
+          search_id?: string
+          source_domain?: string
+          source_type?: string
+          source_urls?: string[]
+          stipend?: string
+          title?: string
+          work_mode?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "internships_search_id_fkey"
+            columns: ["search_id"]
+            isOneToOne: false
+            referencedRelation: "searches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      searches: {
+        Row: {
+          client_id: string
+          created_at: string
+          error: string | null
+          failed_sources: NonNullable<Json>
+          id: string
+          mode: string
+          profile: NonNullable<Json>
+          queries: NonNullable<Json>
+          result_count: number
+          status: string
+          targets: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          created_at?: string
+          error?: string | null
+          failed_sources?: NonNullable<Json>
+          id?: string
+          mode: string
+          profile: NonNullable<Json>
+          queries?: NonNullable<Json>
+          result_count?: number
+          status?: string
+          targets?: string[]
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          error?: string | null
+          failed_sources?: NonNullable<Json>
+          id?: string
+          mode?: string
+          profile?: NonNullable<Json>
+          queries?: NonNullable<Json>
+          result_count?: number
+          status?: string
+          targets?: string[]
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
