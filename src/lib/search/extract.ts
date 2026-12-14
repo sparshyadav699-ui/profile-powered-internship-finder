@@ -13,7 +13,7 @@ function hasWord(text: string, word: string) {
 function clean(s: string) { return s.replace(/[*_#`>]+/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim(); }
 function labelled(text: string, labels: string): string | null {
   const m = text.match(new RegExp(`(?:^|\\n)\\s*[*#\\-\\s]*(?:${labels})\\s*[:*\\-–]+\\s*([^\\n]{2,160})`, "i"));
-  const v = m ? clean(m[1]) : "";
+  const v = m ? clean(m[1]!) : "";
   return v.length >= 2 ? v : null;
 }
 
@@ -24,15 +24,15 @@ export function isInternship(title: string): boolean {
 function companyFrom(page: FetchedPage, hit: Hit): string {
   const t = `${hit.title} ${page.title ?? ""}`;
   const at = t.match(/\bat\s+([A-Z][\w&.'\- ]{1,50}?)(?:\s*[|\-–(]|\s+in\s|$)/);
-  if (at) return clean(at[1]);
+  if (at) return clean(at[1]!);
   const host = domainOf(page.finalUrl || page.url);
   const path = new URL(page.finalUrl || page.url).pathname.split("/").filter(Boolean);
-  if (/greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com/.test(host) && path[0]) return titleCase(path[0]);
+  if (/greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com/.test(host) && path[0]!) return titleCase(path[0]);
   const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com/);
-  if (wd) return titleCase(wd[1]);
+  if (wd) return titleCase(wd[1]!);
   if (sourceTypeOf(page.url) === "Official careers page" || sourceTypeOf(page.url) === "Other") {
     const parts = host.split(".");
-    const base = parts.length > 2 && /^(careers?|jobs|www|en)$/.test(parts[0]) ? parts[1] : parts[0];
+    const base = parts.length > 2 && /^(careers?|jobs|www|en)$/.test(parts[0]) ? parts[1]! : parts[0]!;
     return titleCase(base);
   }
   return NS;
@@ -41,7 +41,7 @@ function titleCase(s: string) { return s.replace(/[-_]+/g, " ").replace(/\b\w/g,
 
 function titleFrom(page: FetchedPage, hit: Hit) {
   const raw = [hit.title, page.title ?? ""].find(isInternship) ?? hit.title ?? page.title ?? "";
-  return clean(raw.split(/\s+[|]\s+/)[0].replace(/\s+at\s+[A-Z].*$/, "").replace(/^Job Application for\s+/i, "")).slice(0, 140) || NS;
+  return clean(raw.split(/\s+[|]\s+/)[0]!.replace(/\s+at\s+[A-Z].*$/, "").replace(/^Job Application for\s+/i, "")).slice(0, 140) || NS;
 }
 
 function workModeFrom(text: string, location: string): string {
@@ -57,9 +57,9 @@ function durationFrom(text: string): { label: string; months: number | null } {
   const src = lab ?? text;
   const m = src.match(/\b(\d{1,2})(?:\s*(?:-|to|–)\s*(\d{1,2}))?\s*(months?|weeks?)\b/i);
   if (!m) return { label: NS, months: null };
-  const n = Number(m[1]);
-  const months = /week/i.test(m[3]) ? Math.round((n / 4.345) * 10) / 10 : n;
-  return { label: clean(m[0]), months };
+  const n = Number(m[1]!);
+  const months = /week/i.test(m[3]!) ? Math.round((n / 4.345) * 10) / 10 : n;
+  return { label: clean(m[0]!), months };
 }
 
 const USD_INR = 83;
@@ -69,18 +69,18 @@ function stipendFrom(text: string): { label: string; monthlyInr: number | null }
   if (lab && /\bunpaid\b/i.test(lab)) return { label: "Unpaid", monthlyInr: 0 };
   const m = src.match(/(₹|INR|Rs\.?|\$|USD)\s?([\d,]+(?:\.\d+)?)(?:\s*(?:-|to|–)\s*(?:₹|INR|Rs\.?|\$|USD)?\s?([\d,]+))?\s*(?:\/\s*|per\s+|a\s+)?(month|mo|hour|hr|week|year|yr|annum)?/i);
   if (!m) return { label: lab && /\d/.test(lab) ? lab : NS, monthlyInr: null };
-  const amount = Number(m[2].replace(/,/g, ""));
+  const amount = Number(m[2]!.replace(/,/g, ""));
   if (!amount) return { label: NS, monthlyInr: null };
-  const rate = /\$|USD/i.test(m[1]) ? USD_INR : 1;
-  const per = (m[4] ?? "").toLowerCase();
+  const rate = /\$|USD/i.test(m[1]!) ? USD_INR : 1;
+  const per = (m[4]! ?? "").toLowerCase();
   const monthly = per.startsWith("h") ? amount * 160 : per.startsWith("w") ? amount * 4.345 : per.startsWith("y") || per === "annum" ? amount / 12 : per ? amount : null;
-  return { label: clean(m[0]), monthlyInr: monthly === null ? null : Math.round(monthly * rate) };
+  return { label: clean(m[0]!), monthlyInr: monthly === null ? null : Math.round(monthly * rate) };
 }
 
 function deadlineFrom(text: string): { label: string; iso: string | null } {
   const m = text.match(/(?:apply by|application deadline|deadline|last date(?: to apply)?|applications? close[sd]?(?: on)?|closing date)\s*[:\-–]?\s*\**\s*([^\n]{4,40})/i);
   if (!m) return { label: NS, iso: null };
-  const iso = normalizeDate(clean(m[1]));
+  const iso = normalizeDate(clean(m[1]!));
   return { label: iso ?? NS, iso };
 }
 
@@ -88,7 +88,7 @@ function eligibilityFrom(text: string) {
   const lab = labelled(text, "eligibility|who can apply|basic qualifications|minimum qualifications|qualifications|requirements");
   if (lab) return lab.slice(0, 220);
   const m = text.match(/(?:^|\n)[^\n]*(?:currently (?:enrolled|pursuing)|pursuing a|students? (?:who|in|pursuing)|must be enrolled)[^\n]{0,200}/i);
-  return m ? clean(m[0]).slice(0, 220) : NS;
+  return m ? clean(m[0]!).slice(0, 220) : NS;
 }
 
 function degreeFrom(text: string) {

@@ -40,13 +40,13 @@ const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec";
 export function normalizeDate(raw: string): string | null {
   const s = raw.trim().replace(/(\d)(st|nd|rd|th)\b/g, "$1").replace(/'(\d{2})\b/, "20$1");
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  if (m) return `${m[1]!}-${m[2]!}-${m[3]!}`;
   m = s.match(new RegExp(`^(\\d{1,2})\\s+(${MONTHS})[a-z]*,?\\s+(\\d{4})`, "i"));
-  if (m) return iso(+m[3], monthIdx(m[2]), +m[1]);
+  if (m) return iso(+m[3]!, monthIdx(m[2]!), +m[1]!);
   m = s.match(new RegExp(`^(${MONTHS})[a-z]*\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})`, "i"));
-  if (m) return iso(+m[3], monthIdx(m[1]), +m[2]);
+  if (m) return iso(+m[3]!, monthIdx(m[1]!), +m[2]!);
   m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); // day/month/year, as used on Indian platforms
-  if (m) return iso(+m[3], +m[2] - 1, +m[1]);
+  if (m) return iso(+m[3]!, +m[2]! - 1, +m[1]!);
   return null;
 }
 function monthIdx(m: string) { return MONTHS.split("|").indexOf(m.slice(0, 3).toLowerCase()); }
