@@ -52,6 +52,7 @@ interface Store {
   search: SearchSettings;
   setSearch: (s: SearchSettings) => void;
   results: Internship[];
+  clientId: string;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -62,9 +63,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile>(emptyProfile);
   const [search, setSearch] = useState<SearchSettings>(emptySearch);
   const [loaded, setLoaded] = useState(false);
+  const [clientId, setClientId] = useState("");
 
   useEffect(() => {
     try {
+      let id = localStorage.getItem(KEY + ":client");
+      if (!id) { id = crypto.randomUUID(); localStorage.setItem(KEY + ":client", id); }
+      setClientId(id);
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const data = JSON.parse(raw) as { profile?: Profile; search?: Partial<SearchSettings> };
@@ -87,7 +92,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [profile, search, loaded]);
 
   return (
-    <Ctx.Provider value={{ profile, setProfile, search, setSearch, results: [] }}>
+    <Ctx.Provider value={{ profile, setProfile, search, setSearch, results: [], clientId }}>
       {children}
     </Ctx.Provider>
   );
