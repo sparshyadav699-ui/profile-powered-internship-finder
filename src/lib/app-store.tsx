@@ -19,6 +19,7 @@ export interface Profile {
 export interface SearchSettings {
   mode: SearchMode;
   targets: string[];
+  targetText: string;
 }
 
 /** Shape a real backend result must follow; no results are generated on the frontend. */
@@ -55,21 +56,29 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 const KEY = "internship-finder:v1";
+const emptySearch: SearchSettings = { mode: "discover", targets: [], targetText: "" };
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile>(emptyProfile);
-  const [search, setSearch] = useState<SearchSettings>({ mode: "discover", targets: [] });
+  const [search, setSearch] = useState<SearchSettings>(emptySearch);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const d = JSON.parse(raw) as { profile?: Profile; search?: SearchSettings };
-        if (d.profile) setProfile({ ...emptyProfile, ...d.profile });
-        if (d.search) setSearch(d.search);
+        const data = JSON.parse(raw) as { profile?: Profile; search?: Partial<SearchSettings> };
+        if (data.profile) setProfile({ ...emptyProfile, ...data.profile });
+        if (data.search) {
+          const targets = Array.isArray(data.search.targets) ? data.search.targets : [];
+          setSearch({
+            mode: data.search.mode ?? emptySearch.mode,
+            targets,
+            targetText: data.search.targetText ?? targets.join("\n"),
+          });
+        }
       }
-    } catch { /* ignore */ }
+    } catch { /* Ignore unavailable or malformed browser storage. */ }
     setLoaded(true);
   }, []);
 

@@ -32,3 +32,4 @@ use the editor.
 ## Internship Finder
 - Profile and search settings live in a React context (src/lib/app-store.tsx) saved to localStorage; frontend-only until a backend is added.
 - Never generate or hardcode internship results; `results` stays empty until real search data is wired in.
+- Keep profile and search-mode rules in src/lib/form-validation.ts so form checks and unit tests use the same validation logic.
