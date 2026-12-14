@@ -32,7 +32,7 @@ function companyFrom(page: FetchedPage, hit: Hit): string {
   if (wd) return titleCase(wd[1]!);
   if (sourceTypeOf(page.url) === "Official careers page" || sourceTypeOf(page.url) === "Other") {
     const parts = host.split(".");
-    const base = parts.length > 2 && /^(careers?|jobs|www|en)$/.test(parts[0]) ? parts[1]! : parts[0]!;
+    const base = parts.length > 2 && /^(careers?|jobs|www|en)$/.test(parts[0] ?? "") ? parts[1]! : parts[0]!;
     return titleCase(base);
   }
   return NS;
