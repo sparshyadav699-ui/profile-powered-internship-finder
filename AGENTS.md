@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Internship Finder
+- Profile and search settings live in a React context (src/lib/app-store.tsx) saved to localStorage; frontend-only until a backend is added.
+- Never generate or hardcode internship results; `results` stays empty until real search data is wired in.

@@ -1,0 +1,97 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+export type WorkMode = "Remote" | "Hybrid" | "On-site";
+export type SearchMode = "discover" | "targets" | "hybrid";
+
+export interface Profile {
+  skills: string[];
+  roles: string[];
+  degree: string;
+  graduationYear: string;
+  resume: string;
+  location: string;
+  workModes: WorkMode[];
+  duration: string;
+  minStipend: string;
+  domains: string[];
+}
+
+export interface SearchSettings {
+  mode: SearchMode;
+  targets: string[];
+}
+
+/** Shape a real backend result must follow; no results are generated on the frontend. */
+export interface Internship {
+  id: string;
+  company: string;
+  title: string;
+  location: string;
+  workMode: string;
+  duration: string;
+  stipend: string;
+  eligibility: string;
+  deadline: string;
+  matchScore: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  applyUrl: string;
+  source: string;
+  verified: boolean;
+}
+
+export const emptyProfile: Profile = {
+  skills: [], roles: [], degree: "", graduationYear: "", resume: "", location: "",
+  workModes: [], duration: "", minStipend: "", domains: [],
+};
+
+interface Store {
+  profile: Profile;
+  setProfile: (p: Profile) => void;
+  search: SearchSettings;
+  setSearch: (s: SearchSettings) => void;
+  results: Internship[];
+}
+
+const Ctx = createContext<Store | null>(null);
+const KEY = "internship-finder:v1";
+
+export function AppStoreProvider({ children }: { children: ReactNode }) {
+  const [profile, setProfile] = useState<Profile>(emptyProfile);
+  const [search, setSearch] = useState<SearchSettings>({ mode: "discover", targets: [] });
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) {
+        const d = JSON.parse(raw) as { profile?: Profile; search?: SearchSettings };
+        if (d.profile) setProfile({ ...emptyProfile, ...d.profile });
+        if (d.search) setSearch(d.search);
+      }
+    } catch { /* ignore */ }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (loaded) localStorage.setItem(KEY, JSON.stringify({ profile, search }));
+  }, [profile, search, loaded]);
+
+  return (
+    <Ctx.Provider value={{ profile, setProfile, search, setSearch, results: [] }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export function useAppStore() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("useAppStore outside provider");
+  return c;
+}
+
+export function profileCompleteness(p: Profile) {
+  const checks = [p.skills.length > 0, p.roles.length > 0, !!p.degree, !!p.graduationYear,
+    !!p.location, p.workModes.length > 0, !!p.duration, p.domains.length > 0];
+  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+}
