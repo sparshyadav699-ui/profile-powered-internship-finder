@@ -21,27 +21,48 @@ export function isInternship(title: string): boolean {
   return /\b(intern|internship|interns|co-?op|trainee|apprentice(ship)?|summer analyst|industrial training)\b/i.test(title);
 }
 
+function cleanCompany(value: string) {
+  return clean(value).replace(/^(?:careers? at|jobs? at|hiring (?:at|for)|job application for)\s+/i, "").replace(/\s+(?:careers|jobs|job board)$/i, "").trim();
+}
+
 function companyFrom(page: FetchedPage, hit: Hit): string {
-  const t = `${hit.title} ${page.title ?? ""}`;
-  const at = t.match(/\bat\s+([A-Z][\w&.'\- ]{1,50}?)(?:\s*[|\-–(]|\s+in\s|$)/);
-  if (at) return clean(at[1]!);
+  const labelledName = labelled(page.text, "company|company name|employer|organization");
+  if (labelledName) return cleanCompany(labelledName);
+  const t = hit.title || page.title || "";
+  const at = t.match(/\bat\s+([A-Z][\w&.'\- ]{1,50}?)(?:\s*[|–(]|\s+-\s+|\s+in\s|$)/);
+  if (at?.[1] && !/\.\.\.|…/.test(at[1]) && !isInternship(at[1])) return cleanCompany(at[1]);
   const host = domainOf(page.finalUrl || page.url);
   const path = new URL(page.finalUrl || page.url).pathname.split("/").filter(Boolean);
-  if (/greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com/.test(host) && path[0]!) return titleCase(path[0]);
-  const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com/);
-  if (wd) return titleCase(wd[1]!);
-  if (sourceTypeOf(page.url) === "Official careers page" || sourceTypeOf(page.url) === "Other") {
-    const parts = host.split(".");
-    const base = parts.length > 2 && /^(careers?|jobs|www|en)$/.test(parts[0] ?? "") ? parts[1]! : parts[0]!;
-    return titleCase(base);
+  if (/greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com/.test(host)) {
+    const slug = path[0];
+    if (slug && !["jobs", "job", "embed", "j", "application"].includes(slug.toLowerCase()) && !/^\d+$/.test(slug)) return titleCase(slug);
+    return NS;
   }
+  const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com/);
+  if (wd?.[1]) return titleCase(wd[1]);
+  const companyTag = t.split(/\s+\|\s+/).slice(1).find((part) => part && !isInternship(part) && !/careers|jobs|greenhouse|lever/i.test(part));
+  if (companyTag) return cleanCompany(companyTag);
+  // A domain is not reliable evidence of an employer name.
   return NS;
 }
 function titleCase(s: string) { return s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
 
 function titleFrom(page: FetchedPage, hit: Hit) {
-  const raw = [hit.title, page.title ?? ""].find(isInternship) ?? hit.title ?? page.title ?? "";
-  return clean(raw.split(/\s+[|]\s+/)[0]!.replace(/\s+at\s+[A-Z].*$/, "").replace(/^Job Application for\s+/i, "")).slice(0, 140) || NS;
+  const heading = page.text.match(/^#\s+([^\n]+)/m)?.[1];
+  const raw = heading || page.title || hit.title;
+  return clean(raw.split(/\s+[|]\s+/)[0] ?? raw).replace(/\s+at\s+[A-Z].*$/, "").replace(/^Job Application for\s+/i, "").slice(0, 140) || NS;
+}
+
+/** Reject hubs instead of merging details from different openings into one listing. */
+export function isListingHub(page: FetchedPage, hit: Hit): boolean {
+  const title = page.title || hit.title;
+  const mainHeading = page.text.match(/^#\s+([^\n]+)/m)?.[1] ?? "";
+  if (/^(?:careers?(?: at .*)?|join (?:our|the) team|jobs|open positions|search results)$/i.test(mainHeading.trim())) return true;
+  if (/\b(?:\d+\+?\s+internships?|internship listings|(?:latest|best|top)\s+(?:\w+\s+){0,3}internships?|internships? (?:in|near|for)|search (?:jobs|results)|job openings|open positions|all jobs|browse internships)\b/i.test(title)) return true;
+  const headings = [...page.text.matchAll(/^#{1,3}\s+([^\n]+)/gm)].map((m) => m[1] ?? "").filter(isInternship);
+  if (new Set(headings.map((h) => h.toLowerCase())).size > 1) return true;
+  const path = new URL(page.finalUrl || page.url).pathname.replace(/\/$/, "");
+  return /\/(?:careers|jobs|internships|search)$/.test(path) && !/^#\s+.*\b(?:intern|internship)\b/im.test(page.text);
 }
 
 function workModeFrom(text: string, location: string): string {
@@ -62,19 +83,21 @@ function durationFrom(text: string): { label: string; months: number | null } {
   return { label: clean(m[0]!), months };
 }
 
+// Fixed estimate for matching only, not a live exchange rate; displayed pay stays as stated.
 const USD_INR = 83;
-function stipendFrom(text: string): { label: string; monthlyInr: number | null } {
+export function stipendFrom(text: string): { label: string; monthlyInr: number | null } {
   const lab = labelled(text, "stipend|salary|compensation|pay");
   const src = lab ?? text;
-  if (lab && /\bunpaid\b/i.test(lab)) return { label: "Unpaid", monthlyInr: 0 };
-  const m = src.match(/(₹|INR|Rs\.?|\$|USD)\s?([\d,]+(?:\.\d+)?)(?:\s*(?:-|to|–)\s*(?:₹|INR|Rs\.?|\$|USD)?\s?([\d,]+))?\s*(?:\/\s*|per\s+|a\s+)?(month|mo|hour|hr|week|year|yr|annum)?/i);
-  if (!m) return { label: lab && /\d/.test(lab) ? lab : NS, monthlyInr: null };
-  const amount = Number(m[2]!.replace(/,/g, ""));
-  if (!amount) return { label: NS, monthlyInr: null };
-  const rate = /\$|USD/i.test(m[1]!) ? USD_INR : 1;
-  const per = (m[4]! ?? "").toLowerCase();
-  const monthly = per.startsWith("h") ? amount * 160 : per.startsWith("w") ? amount * 4.345 : per.startsWith("y") || per === "annum" ? amount / 12 : per ? amount : null;
-  return { label: clean(m[0]!), monthlyInr: monthly === null ? null : Math.round(monthly * rate) };
+  if (/\b(?:unpaid|no stipend)\b/i.test(src)) return { label: "Unpaid", monthlyInr: 0 };
+  const m = src.match(/(₹|INR\b|Rs\b\.?|\$|USD\b)\s*([\d,]+(?:\.\d+)?)\s*(k|lakh[s]?|lac[s]?)?(?:\s*(?:-|to|–)\s*(?:₹|INR\b|Rs\b\.?|\$|USD\b)?\s*([\d,]+(?:\.\d+)?)\s*(k|lakh[s]?|lac[s]?)?)?\s*(?:(?:\/\s*|per\s+|a\s+)?(LPA|month|mo\b|hour|hr\b|week|year|yr\b|annum))?/i);
+  if (!m?.[2]) return { label: lab && /\d/.test(lab) ? lab : NS, monthlyInr: null };
+  const per = (m[6] ?? "").toLowerCase();
+  const scale = (m[3] ?? m[5] ?? "").toLowerCase();
+  const multiplier = per === "lpa" || scale.startsWith("la") ? 100000 : scale === "k" ? 1000 : 1;
+  const amount = Number(m[2].replace(/,/g, "")) * multiplier;
+  const rate = /\$|USD/i.test(m[1] ?? "") ? USD_INR : 1;
+  const monthly = per.startsWith("h") ? amount * 160 : per.startsWith("w") ? amount * 4.345 : per.startsWith("y") || per === "annum" || per === "lpa" ? amount / 12 : per.startsWith("mo") ? amount : null;
+  return { label: clean(m[0]), monthlyInr: monthly === null ? null : Math.round(monthly * rate) };
 }
 
 function deadlineFrom(text: string): { label: string; iso: string | null } {
@@ -128,8 +151,8 @@ export function extractListing(page: FetchedPage, hit: Hit, opts: { userSkills: 
     graduationRequirement: gradYearFrom(text),
     requiredSkills,
     deadline: deadline.label,
-    applyUrl: page.url,
-    sourceUrls: [page.url],
+    applyUrl: redirectedAway ? page.url : finalUrl,
+    sourceUrls: [...new Set([page.url, finalUrl])],
     sourceDomain: domainOf(page.url),
     sourceType: sourceTypeOf(page.url),
     retrievedAt: new Date().toISOString(),

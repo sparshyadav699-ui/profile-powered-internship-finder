@@ -1,8 +1,11 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { extractListing, isInternship, type FetchedPage, type Hit } from "./extract";
+import { extractListing, isListingHub, isInternship, type FetchedPage, type Hit } from "./extract";
 import { rankListings, scoreListing } from "./match";
-import { dedupeKey, domainOf, LOGIN_WALLED, sourcePriority } from "./normalize";
+import { dedupeKey, domainOf, LOGIN_WALLED, matchesTarget, sourcePriority } from "./normalize";
 import type { ExtractedListing, FailedSource, SearchInput } from "./types";
+import { buildQueries } from "./queries";
+import { profileSchema, validateSearch } from "@/lib/form-validation";
+import { z } from "zod";
 
 const SEARCH_URL = "https://api.search.tinyfish.ai";
 const FETCH_URL = "https://api.fetch.tinyfish.ai";
@@ -35,35 +38,21 @@ async function tinyFetch(urls: string[]): Promise<{ pages: FetchedPage[]; errors
   }
 }
 
-/** Builds TinyFish queries for each search mode from the profile and targets. */
-export function buildQueries(input: SearchInput): { query: string; target: string | null }[] {
-  const p = input.profile;
-  const role = p.roles[0] ?? p.skills[0] ?? "software";
-  const loc = /anywhere/i.test(p.location) ? "" : ` ${p.location}`;
-  const discover = [
-    { query: `${role} internship${loc} apply 2026`, target: null },
-    { query: `${p.skills.slice(0, 3).join(" ")} intern${p.domains[0] ? " " + p.domains[0] : ""}${loc}`, target: null },
-  ];
-  const target = (t: string) => {
-    const isUrl = /^(https?:\/\/|www\.)|\.[a-z]{2,}(\/|$)/i.test(t);
-    const host = isUrl ? domainOf(t.startsWith("http") ? t : `https://${t}`) : "";
-    return { query: isUrl ? `site:${host} ${role} intern` : `${t} ${role} internship careers`, target: t };
-  };
-  if (input.mode === "discover") return discover;
-  if (input.mode === "targets") return input.targets.slice(0, 6).map(target);
-  return [...input.targets.slice(0, 4).map(target), discover[0]!];
-}
-
 export async function runSearch(input: SearchInput) {
   const queries = buildQueries(input);
   const { data: row, error } = await supabaseAdmin.from("searches").insert({ client_id: input.clientId, mode: input.mode, profile: input.profile as never, targets: input.targets, status: "running", queries: queries.map((q) => q.query) }).select("id").single();
   if (error || !row) throw new Error("Could not save the search");
-  const failed: FailedSource[] = [];
+  const failed: FailedSource[] = input.mode === "discover" ? [] : input.targets.slice(input.mode === "hybrid" ? 4 : 6).map((url) => ({ url, reason: "Target deferred: this search is limited to four hybrid or six target companies" }));
   try {
-    const hitSets = await Promise.all(queries.map(async (q) => {
-      try { return (await tinySearch(q.query)).map((h) => ({ hit: h, target: q.target })); }
-      catch { failed.push({ url: q.query, reason: "Search request failed" }); return []; }
-    }));
+    const hitSets: { hit: Hit; target: string | null }[][] = [];
+    // Limit concurrent provider calls for the deployed server.
+    for (let i = 0; i < queries.length; i += 3) {
+      hitSets.push(...await Promise.all(queries.slice(i, i + 3).map(async (q) => {
+        try { return (await tinySearch(q.query)).map((h) => ({ hit: h, target: q.target })); }
+        catch { failed.push({ url: q.query, reason: "Search request failed" }); return []; }
+      })));
+    }
+    if (queries.length && failed.filter((f) => f.reason === "Search request failed").length === queries.length) throw new Error("All provider search requests failed");
     const seen = new Set<string>();
     const picked: { hit: Hit; target: string | null }[] = [];
     // Round-robin across queries so every target gets a share of the fetch budget.
@@ -72,6 +61,7 @@ export async function runSearch(input: SearchInput) {
         const h = s[i];
         if (!h || picked.length >= MAX_FETCH || seen.has(h.hit.url)) continue;
         seen.add(h.hit.url);
+        if (!/^https?:\/\//i.test(h.hit.url) || !domainOf(h.hit.url)) { failed.push({ url: h.hit.url, reason: "Invalid source URL; skipped" }); continue; }
         if (LOGIN_WALLED.some((d) => domainOf(h.hit.url).includes(d))) { failed.push({ url: h.hit.url, reason: "Requires sign-in; skipped" }); continue; }
         if (!isInternship(`${h.hit.title} ${h.hit.snippet}`)) continue;
         picked.push(h);
@@ -85,12 +75,15 @@ export async function runSearch(input: SearchInput) {
 
     const today = new Date().toISOString().slice(0, 10);
     const byKey = new Map<string, ExtractedListing>();
-    for (const { hit, target } of picked) {
+    for (const { hit } of picked) {
       const page = pages.get(hit.url);
-      if (!page) continue;
-      const l = extractListing(page, hit, { userSkills: input.profile.skills, today, isTarget: !!target });
-      if (!isInternship(l.title) && !isInternship(page.text.slice(0, 3000))) continue;
-      const key = dedupeKey(l.company, l.title);
+      if (!page) { if (!failed.some((f) => f.url === hit.url)) failed.push({ url: hit.url, reason: "No readable content returned" }); continue; }
+      if (isListingHub(page, hit)) { failed.push({ url: hit.url, reason: "Listing directory skipped: an individual opening could not be isolated" }); continue; }
+      const l = extractListing(page, hit, { userSkills: input.profile.skills, today, isTarget: false });
+      l.isTarget = input.targets.some((t) => matchesTarget(l.company, l.sourceUrls, t));
+      if (input.mode === "targets" && !l.isTarget) { failed.push({ url: hit.url, reason: "Employer did not match a requested target company" }); continue; }
+      if (!isInternship(l.title)) { failed.push({ url: hit.url, reason: "The fetched opening is not an internship" }); continue; }
+      const key = l.company === "Not stated" ? l.applyUrl : dedupeKey(l.company, l.title);
       const prev = byKey.get(key);
       if (!prev) { byKey.set(key, l); continue; }
       const keep = sourcePriority(l.applyUrl) > sourcePriority(prev.applyUrl) ? l : prev;
@@ -110,7 +103,8 @@ export async function runSearch(input: SearchInput) {
       })));
       if (insErr) throw new Error(insErr.message);
     }
-    await supabaseAdmin.from("searches").update({ status: "done", result_count: ranked.length, failed_sources: failed as never }).eq("id", row.id);
+    const { error: updateError } = await supabaseAdmin.from("searches").update({ status: "done", result_count: ranked.length, failed_sources: failed as never }).eq("id", row.id);
+    if (updateError) throw new Error("Could not save completed search status");
     return { searchId: row.id, resultCount: ranked.length, failedCount: failed.length };
   } catch (e) {
     console.error("[search] failed", e);
@@ -120,13 +114,29 @@ export async function runSearch(input: SearchInput) {
 }
 
 export async function listSearches(clientId: string) {
-  const { data } = await supabaseAdmin.from("searches").select("id, mode, targets, status, result_count, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(50);
+  const { data, error } = await supabaseAdmin.from("searches").select("id, mode, targets, status, result_count, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(50);
+  if (error) throw new Error("Could not load search history");
   return data ?? [];
 }
 
 export async function getResults(clientId: string, searchId: string) {
-  const { data: s } = await supabaseAdmin.from("searches").select("id, mode, status, result_count, failed_sources, created_at, error").eq("id", searchId).eq("client_id", clientId).maybeSingle();
+  const { data: s, error: searchError } = await supabaseAdmin.from("searches").select("id, mode, status, result_count, failed_sources, created_at, error").eq("id", searchId).eq("client_id", clientId).maybeSingle();
+  if (searchError) throw new Error("Could not load search");
   if (!s) return null;
-  const { data: rows } = await supabaseAdmin.from("internships").select("*").eq("search_id", searchId).order("match_score", { ascending: false });
+  const { data: rows, error: resultsError } = await supabaseAdmin.from("internships").select("*").eq("search_id", searchId).order("match_score", { ascending: false });
+  if (resultsError) throw new Error("Could not load results");
   return { search: { ...s, failed_sources: (s.failed_sources ?? []) as unknown as FailedSource[] }, internships: rows ?? [] };
+}
+
+/** clientId is the browser's private capability; both IDs must match before reading a profile. */
+export async function rerunSavedSearch(clientId: string, searchId: string) {
+  const { data, error } = await supabaseAdmin.from("searches").select("profile, mode, targets").eq("id", searchId).eq("client_id", clientId).maybeSingle();
+  if (error) throw new Error("Could not load the saved search");
+  if (!data) throw new Error("Saved search not found for this browser");
+  const profile = profileSchema.parse(data.profile);
+  const mode = z.enum(["discover", "targets", "hybrid"]).parse(data.mode);
+  const targets = z.array(z.string().max(300)).max(25).parse(data.targets);
+  const invalid = validateSearch(mode, targets.join("\n"));
+  if (invalid.targets) throw new Error(invalid.targets);
+  return runSearch({ clientId, profile, mode, targets });
 }

@@ -33,3 +33,8 @@ use the editor.
 - Profile and search settings live in a React context (src/lib/app-store.tsx) saved to localStorage; frontend-only until a backend is added.
 - Never generate or hardcode internship results; `results` stays empty until real search data is wired in.
 - Keep profile and search-mode rules in src/lib/form-validation.ts so form checks and unit tests use the same validation logic.
+
+- Keep bounded, client-safe query generation in src/lib/search/queries.ts so discovery rules can be tested without server credentials.
+- Saved-search reruns must verify both search ID and the browser capability ID before reading the stored profile; do not return that profile to the caller.
+- Reject unisolated listing hubs and leave unsupported employer names unstated to avoid composite or invented internships.
+- Target labels require employer-name or supplied-host evidence, never just a result from a target query; target-only mode excludes unconfirmed employers.

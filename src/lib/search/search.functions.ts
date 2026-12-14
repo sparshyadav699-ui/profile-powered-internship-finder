@@ -23,3 +23,7 @@ export const getSearchHistory = createServerFn({ method: "GET" })
 export const getSearchResults = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ clientId, searchId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => (await import("./pipeline.server")).getResults(data.clientId, data.searchId));
+
+export const rerunSearch = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ clientId, searchId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => (await import("./pipeline.server")).rerunSavedSearch(data.clientId, data.searchId));

@@ -11,6 +11,7 @@ export function domainOf(url: string): string {
 
 export function sourceTypeOf(url: string): "Official careers page" | "Employer ATS" | "Internship platform" | "Other" {
   const d = domainOf(url);
+  if (!d) return "Other";
   if (ATS.some((a) => d.includes(a))) return "Employer ATS";
   if (PLATFORMS.some((p) => d.includes(p))) return "Internship platform";
   if (/(^|\.)(careers?|jobs)\.|\/(careers?|jobs)(\/|$)/i.test(d + new URL(url).pathname)) return "Official careers page";
@@ -40,7 +41,7 @@ const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec";
 export function normalizeDate(raw: string): string | null {
   const s = raw.trim().replace(/(\d)(st|nd|rd|th)\b/g, "$1").replace(/'(\d{2})\b/, "20$1");
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]!}-${m[2]!}-${m[3]!}`;
+  if (m) return iso(+m[1]!, +m[2]! - 1, +m[3]!);
   m = s.match(new RegExp(`^(\\d{1,2})\\s+(${MONTHS})[a-z]*,?\\s+(\\d{4})`, "i"));
   if (m) return iso(+m[3]!, monthIdx(m[2]!), +m[1]!);
   m = s.match(new RegExp(`^(${MONTHS})[a-z]*\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})`, "i"));
@@ -49,9 +50,9 @@ export function normalizeDate(raw: string): string | null {
   if (m) return iso(+m[3]!, +m[2]! - 1, +m[1]!);
   return null;
 }
-function monthIdx(m: string) { return MONTHS.split("|").indexOf(m.slice(0, 3).toLowerCase()); }
+function monthIdx(m: string) { return ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m.slice(0, 3).toLowerCase()); }
 function iso(y: number, mo: number, d: number) {
-  if (mo < 0 || mo > 11 || d < 1 || d > 31) return null;
+  if (mo < 0 || mo > 11 || d < 1 || d > new Date(Date.UTC(y, mo + 1, 0)).getUTCDate()) return null;
   return `${y}-${String(mo + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
@@ -66,9 +67,21 @@ const OPEN_RE = /(apply now|apply for this (job|position|role|internship)|submit
 
 /** OPEN only when the page itself invites applications; CLOSED only when it says so or the deadline passed. */
 export function applicationStatus(text: string, deadlineIso: string | null, today: string, redirectedAway: boolean): AppStatus {
+  if (redirectedAway || /captcha|verify (?:that )?you are human|sign in to (?:view|apply)|access denied/i.test(text)) return "UNVERIFIED";
   if (CLOSED_RE.test(text)) return "CLOSED";
   if (deadlineIso && deadlineIso < today) return "CLOSED";
-  if (redirectedAway) return "UNVERIFIED";
   if (OPEN_RE.test(text)) return "OPEN";
   return "UNVERIFIED";
+}
+
+/** Query provenance alone is not evidence that a listing belongs to a target company. */
+export function matchesTarget(company: string, urls: string[], target: string): boolean {
+  const isUrl = /^(https?:\/\/|www\.)|\.[a-z]{2,}(\/|$)/i.test(target);
+  if (isUrl) {
+    const host = domainOf(target.startsWith("http") ? target : `https://${target}`);
+    return !!host && urls.some((url) => { const d = domainOf(url); return d === host || d.endsWith(`.${host}`); });
+  }
+  const expected = normalizeCompany(target).replace(/\s+/g, "");
+  const actual = company === NS ? "" : normalizeCompany(company).replace(/\s+/g, "");
+  return !!expected && !!actual && expected === actual;
 }
